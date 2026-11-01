@@ -537,15 +537,12 @@ class Analyze(Task):
 
         # Get designed sequence
         res_type_argmax = torch.argmax(feat["res_type"], dim=-1)
-        design_seq_tensor = res_type_argmax[
-            feat["design_mask"].bool() & feat["token_pad_mask"].bool()
+        design_token_mask = feat["design_mask"].bool() & feat["token_pad_mask"].bool()
+        design_seq_tensor = res_type_argmax[design_token_mask]
+        design_asym_ids = feat["asym_id"][design_token_mask]
+        design_chain_seq = res_type_argmax[
+            torch.isin(feat["asym_id"], design_asym_ids[:1])
         ]
-        design_chain_id = feat["asym_id"][
-            torch.where(feat["design_mask"].bool() & feat["token_pad_mask"].bool())[0][
-                0
-            ]
-        ].item()
-        design_chain_seq = res_type_argmax[design_chain_id == feat["asym_id"]]
         design_seq = "".join(
             [
                 const.prot_token_to_letter.get(const.tokens[t], "X")
@@ -568,8 +565,7 @@ class Analyze(Task):
         }
 
         # Add per-chain sequences to csv when designing multiple chains
-        design_token_indices = torch.where(feat["design_mask"].bool() & feat["token_pad_mask"].bool())[0]
-        designed_chain_ids = feat["asym_id"][design_token_indices].unique().tolist()
+        designed_chain_ids = design_asym_ids.unique().tolist()
         if len(designed_chain_ids) > 1:
             for chain_id in designed_chain_ids:
                 chain_mask = feat["asym_id"] == chain_id
@@ -839,7 +835,7 @@ class Analyze(Task):
 
         # Check binding site adherence. For each binding site token, find closest design token
         binding_site_mask = feat["binding_type"] == 1
-        if binding_site_mask.sum() > 1:
+        if binding_site_mask.any() and feat["design_mask"].any():
             token_distances = torch.cdist(feat["center_coords"], feat["center_coords"])
             bindsite_design_distances = token_distances[binding_site_mask][
                 :, feat["design_mask"]
